@@ -1,6 +1,8 @@
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 # Rust Split Step Fourier Method
 
+# Старая версия README. Необходимо переписать для актуальной версии кода.
+
 **Запускать `cargo run --release` надо из каталога /src !**
 
 `/src/arrays_saved` - директория с сохраненными массивами. 
