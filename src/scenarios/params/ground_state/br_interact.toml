@@ -1,0 +1,23 @@
+# Все величины в атомных единицах. x0, x1 в формуле — координаты электронов.
+[grid]
+x0 = [-30.0, -30.0]
+dx = [0.5, 0.5]
+n = [120, 120]
+
+["atomic potential"]
+expression = "z/sqrt(x0^2+a^2) + z/sqrt(x1^2+a^2) + 1/sqrt((x1-x0)^2+b^2)"
+parameters = { z = -1.0, a = 1.66, b = 2.6 }
+
+["imaginary time"]
+dt = 0.02
+n_steps = 50           # число шагов между нормировками
+max_blocks = 200
+energy_tol_ha = 1e-10
+residual_tol_ha = 3e-5
+
+[refinement]
+max_steps = 300
+residual_tol_ha = 1e-11
+
+[output]
+hdf5_file = "out/ground_state/br_interact.hdf5"
