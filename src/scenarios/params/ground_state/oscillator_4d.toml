@@ -1,0 +1,18 @@
+# Контрольный пример. Для четырёх осей с частотой 1 точная энергия равна 2 Хартри.
+[grid]
+x0 = [-5.0, -5.0, -5.0, -5.0]
+dx = [0.625, 0.625, 0.625, 0.625]
+n = [16, 16, 16, 16]
+
+["atomic potential"]
+expression = "0.5*(x0^2+x1^2+x2^2+x3^2)"
+
+["imaginary time"]
+dt = 0.01
+n_steps = 2
+max_blocks = 20
+energy_tol_ha = 1e-8
+residual_tol_ha = 1e-3
+
+[output]
+hdf5_file = "out/ground_state/oscillator_4d.hdf5"

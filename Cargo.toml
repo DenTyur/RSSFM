@@ -485,6 +485,10 @@ path = "src/out/dim1/init_state/init_state1d.rs"
 # name = "test_imag_time_2d"
 # path = "src/imaginary_time_evolution/dim2/tests.rs"
 #
+[[bin]]
+name = "test_imag_time_3d"
+path = "src/imaginary_time_evolution/dim3/tests.rs"
+
 # [[bin]]
 # name = "test_imag_time_4d"
 # path = "src/imaginary_time_evolution/dim4/tests.rs"

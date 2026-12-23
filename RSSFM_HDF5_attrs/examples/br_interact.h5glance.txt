@@ -1,0 +1,62 @@
+examples/br_interact.hdf5
+├AtomicPotential
+│ └4 attributes:
+│   ├a: np.float64(1.66)
+│   ├analitic_expression: 'z/sqrt(x0^2+a^2) + ...sqrt((x1-x0)^2+b^2)'
+│   ├b: np.float64(2.6)
+│   └z: np.float64(-1.0)
+├GroundState
+│ ├17 attributes:
+│ │ ├blocks: np.uint64(63)
+│ │ ├config_toml: '# Все величины в ат...br_interact.hdf5"\n'
+│ │ ├corrections: np.uint64(89)
+│ │ ├dt: np.float32(0.02)
+│ │ ├energy_ev: np.float64(-15.205334328465208)
+│ │ ├energy_ha: np.float64(-0.5587857556116753)
+│ │ ├energy_tol_ha: np.float64(1e-10)
+│ │ ├last_block_delta_ha: np.float64(5.644196221510356e-11)
+│ │ ├max_blocks: np.uint64(200)
+│ │ ├method: 'SSFM imaginary time + f64 residual correction'
+│ │ ├n_steps: np.uint64(50)
+│ │ ├norm_sq: np.float64(0.999999990444181)
+│ │ ├refinement_max_steps: np.uint64(300)
+│ │ ├refinement_residual_tol_ha: np.float64(1e-11)
+│ │ ├residual_ha: np.float64(4.912099201278479e-07)
+│ │ ├residual_tol_ha: np.float64(3e-05)
+│ │ └total_steps: np.uint64(3150)
+│ ├energy_ev	[float64: scalar]
+│ ├energy_ha	[float64: scalar]
+│ ├norm_sq	[float64: scalar]
+│ └residual_ha	[float64: scalar]
+├Pspace
+│ ├8 attributes:
+│ │ ├dim: np.uint64(2)
+│ │ ├dp: [0.10472 0.10472]
+│ │ ├n: [120 120]
+│ │ ├n_total: np.uint64(14400)
+│ │ ├p_end_exclusive: [6.28319 6.28319]
+│ │ ├p_max: [6.17847 6.17847]
+│ │ ├p_min: [-6.28319 -6.28319]
+│ │ └units: 'a.u.'
+│ ├p0	[float32: 120]
+│ └p1	[float32: 120]
+├WaveFunction
+│ ├1 attributes:
+│ │ └representation: 'Position'
+│ ├psi_im	[float32: 120 × 120]
+│ └psi_re	[float32: 120 × 120]
+└Xspace
+  ├8 attributes:
+  │ ├dim: np.uint64(2)
+  │ ├dx: [0.5 0.5]
+  │ ├n: [120 120]
+  │ ├n_total: np.uint64(14400)
+  │ ├units: 'a.u.'
+  │ ├x_end_exclusive: [30. 30.]
+  │ ├x_max: [29.5 29.5]
+  │ └x_min: [-30. -30.]
+  ├dx	[float32: 2]
+  ├n	[uint64: 2]
+  ├x0	[float32: 120]
+  └x1	[float32: 120]
+

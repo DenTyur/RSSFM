@@ -2,15 +2,16 @@
 #[path = "ground_state/diagnostics.rs"]
 mod diagnostics;
 use diagnostics::{compare, measure, Stats};
-use ndarray::{Array3, ArrayD, IxDyn};
+use ndarray::{ArrayD, IxDyn};
 use rssfm::{
     common::{particle::Particle, tspace::Tspace},
     dim1::{space::Xspace1D, wave_function::WaveFunction1D},
     dim2::{space::Xspace2D, wave_function::WaveFunction2D},
-    dim3::{fft_maker::FftMaker3D, space::Xspace3D, wave_function::WaveFunction3D},
+    dim3::{space::Xspace3D, wave_function::WaveFunction3D},
     dim4::{space::Xspace4D, wave_function::WaveFunction4D},
     imaginary_time_evolution::{
-        dim1::SSFM1D_ImaginaryTime, dim2::SSFM2D_ImaginaryTime, dim4::SSFM4D_ImaginaryTime,
+        dim1::SSFM1D_ImaginaryTime, dim2::SSFM2D_ImaginaryTime, dim3::SSFM3D_ImaginaryTime,
+        dim4::SSFM4D_ImaginaryTime,
     },
     traits::ssfm_imaginary_time::SSFM_ImaginaryTime,
     C, F,
@@ -194,6 +195,7 @@ struct Solution {
     psi: ArrayD<C>,
     stats: Stats,
     blocks: usize,
+    last_block_delta_ha: f64,
     corrections: usize,
 }
 
@@ -213,7 +215,7 @@ macro_rules! solve {
         let particles = $particles;
         let mut solver = $solver::new(&particles, &wave.x, potential, |_| C::new(0., 0.));
         let mut t = Tspace::new(0., $cfg.time.dt, $cfg.time.n_steps, 1);
-        let (stats, blocks) = iterate($cfg, |advance| {
+        let (stats, blocks, last_block_delta_ha) = iterate($cfg, |advance| {
             if advance {
                 solver.time_step_evol(&mut wave, &mut t);
             }
@@ -224,6 +226,7 @@ macro_rules! solve {
             psi: wave.psi.into_dyn(),
             stats,
             blocks,
+            last_block_delta_ha,
             corrections: 0,
         }
     }};
@@ -256,7 +259,16 @@ fn solve_ground(cfg: &Config, v: &ArrayD<f64>) -> Result<Solution> {
             SSFM2D_ImaginaryTime,
             [e; 2]
         ),
-        3 => solve_3d(cfg, v)?,
+        3 => solve!(
+            cfg,
+            v,
+            3,
+            Xspace3D,
+            WaveFunction3D,
+            init_oscillator_3d,
+            SSFM3D_ImaginaryTime,
+            [Particle { dim: 3, ..e }]
+        ),
         4 => solve!(
             cfg,
             v,
@@ -271,51 +283,10 @@ fn solve_ground(cfg: &Config, v: &ArrayD<f64>) -> Result<Solution> {
     })
 }
 
-// RSSFM has no imaginary-time propagator in 3D. Use the existing 3D FFT
-// with precomputed half-potential and full kinetic exponentials.
-fn solve_3d(cfg: &Config, v: &ArrayD<f64>) -> Result<Solution> {
-    use rssfm::traits::fft_maker::FftMaker;
-    let g = &cfg.grid;
-    let x = Xspace3D::new(
-        g.x0.as_slice().try_into()?,
-        g.dx.as_slice().try_into()?,
-        g.n.as_slice().try_into()?,
-    );
-    let mut wave = WaveFunction3D::init_oscillator_3d(x);
-    let mut fft = FftMaker3D::new(&wave.x.n);
-    let dt = cfg.time.dt;
-    let half = v
-        .view()
-        .into_dimensionality::<ndarray::Ix3>()?
-        .mapv(|u| (-0.5 * dt * u as F).exp());
-    let kinetic = Array3::from_shape_fn(wave.x.n, |(i, j, k)| {
-        let p = &wave.p.grid;
-        (-0.5 * dt * (p[0][i].powi(2) + p[1][j].powi(2) + p[2][k].powi(2))).exp()
-    });
-    let (stats, blocks) = iterate(cfg, |advance| {
-        if advance {
-            fft.modify_psi(&mut wave);
-            for _ in 0..cfg.time.n_steps {
-                wave.psi.zip_mut_with(&half, |a, &u| *a *= u);
-                fft.do_fft(&mut wave);
-                wave.psi.zip_mut_with(&kinetic, |a, &k| *a *= k);
-                fft.do_ifft(&mut wave);
-                wave.psi.zip_mut_with(&half, |a, &u| *a *= u);
-            }
-            fft.demodify_psi(&mut wave);
-        }
-        normalize(wave.psi.as_slice_mut().unwrap(), g.volume())?;
-        measure(wave.psi.view().into_dyn(), v, g)
-    })?;
-    Ok(Solution {
-        psi: wave.psi.into_dyn(),
-        stats,
-        blocks,
-        corrections: 0,
-    })
-}
-
-fn iterate(cfg: &Config, mut step: impl FnMut(bool) -> Result<Stats>) -> Result<(Stats, usize)> {
+fn iterate(
+    cfg: &Config,
+    mut step: impl FnMut(bool) -> Result<Stats>,
+) -> Result<(Stats, usize, f64)> {
     let t = &cfg.time;
     let mut prev = step(false)?;
     let mut stable = 0;
@@ -334,11 +305,16 @@ fn iterate(cfg: &Config, mut step: impl FnMut(bool) -> Result<Stats>) -> Result<
             stable = 0
         }
         if stable >= 3 {
-            return Ok((now, block));
+            return Ok((now, block, delta));
         }
         prev = now;
     }
     Err(format!("no convergence in {} blocks, E={:.10} Ha, residual={:.3e} Ha. Increase max_blocks or reduce dt. Check precision.",t.max_blocks,prev.energy,prev.residual).into())
+}
+
+fn scalar_attr<T: hdf5::H5Type>(group: &hdf5::Group, name: &str, value: T) -> Result<()> {
+    group.new_attr::<T>().create(name)?.write_scalar(&value)?;
+    Ok(())
 }
 
 fn save(path: &Path, cfg: &Config, raw: &str, sol: &Solution) -> Result<()> {
@@ -365,10 +341,23 @@ fn save(path: &Path, cfg: &Config, raw: &str, sol: &Solution) -> Result<()> {
     let x = file.create_group("Xspace")?;
     let p = file.create_group("Pspace")?;
     let g = &cfg.grid;
+    let counts: Vec<u64> = g.n.iter().map(|&n| n as u64).collect();
     x.new_dataset_builder().with_data(&g.dx).create("dx")?;
-    x.new_dataset_builder()
-        .with_data(&g.n.iter().map(|&n| n as u64).collect::<Vec<_>>())
-        .create("n")?;
+    x.new_dataset_builder().with_data(&counts).create("n")?;
+    for space in [&x, &p] {
+        scalar_attr(space, "dim", counts.len() as u64)?;
+        scalar_attr(space, "n_total", sol.psi.len() as u64)?;
+        space.new_attr_builder().with_data(&counts).create("n")?;
+        attr(space, "units", "a.u.")?;
+    }
+
+    // The last stored point and the excluded FFT boundary differ by one step.
+    let mut x_max = Vec::new();
+    let mut x_end = Vec::new();
+    let mut dp = Vec::new();
+    let mut p_min = Vec::new();
+    let mut p_max = Vec::new();
+    let mut p_end = Vec::new();
     for (i, &n) in g.n.iter().enumerate() {
         let axis: Vec<_> = (0..n).map(|j| g.x0[i] + g.dx[i] * j as F).collect();
         let momentum: Vec<_> = (0..n)
@@ -380,6 +369,24 @@ fn save(path: &Path, cfg: &Config, raw: &str, sol: &Solution) -> Result<()> {
         p.new_dataset_builder()
             .with_data(&momentum)
             .create(format!("p{i}").as_str())?;
+        x_max.push(axis[n - 1]);
+        x_end.push(g.x0[i] + n as F * g.dx[i]);
+        dp.push(2. * rssfm::config::PI / (n as F * g.dx[i]));
+        p_min.push(momentum[0]);
+        p_max.push(momentum[n - 1]);
+        p_end.push(-momentum[0]);
+    }
+    for (space, name, values) in [
+        (&x, "dx", &g.dx),
+        (&x, "x_min", &g.x0),
+        (&x, "x_max", &x_max),
+        (&x, "x_end_exclusive", &x_end),
+        (&p, "dp", &dp),
+        (&p, "p_min", &p_min),
+        (&p, "p_max", &p_max),
+        (&p, "p_end_exclusive", &p_end),
+    ] {
+        space.new_attr_builder().with_data(values).create(name)?;
     }
     let pot = file.create_group("AtomicPotential")?;
     attr(&pot, "analitic_expression", &cfg.potential.expression)?;
@@ -399,12 +406,21 @@ fn save(path: &Path, cfg: &Config, raw: &str, sol: &Solution) -> Result<()> {
             "SSFM imaginary time"
         },
     )?;
-    info.new_attr::<u64>()
-        .create("corrections")?
-        .write_scalar(&(sol.corrections as u64))?;
-    info.new_attr::<u64>()
-        .create("blocks")?
-        .write_scalar(&(sol.blocks as u64))?;
+    let t = &cfg.time;
+    scalar_attr(&info, "dt", t.dt)?;
+    scalar_attr(&info, "n_steps", t.n_steps as u64)?;
+    scalar_attr(&info, "max_blocks", t.max_blocks as u64)?;
+    scalar_attr(&info, "blocks", sol.blocks as u64)?;
+    scalar_attr(&info, "total_steps", (sol.blocks * t.n_steps) as u64)?;
+    scalar_attr(&info, "energy_tol_ha", t.energy_tol_ha)?;
+    scalar_attr(&info, "residual_tol_ha", t.residual_tol_ha)?;
+    scalar_attr(&info, "last_block_delta_ha", sol.last_block_delta_ha)?;
+    scalar_attr(&info, "corrections", sol.corrections as u64)?;
+    if let Some(r) = &cfg.refinement {
+        scalar_attr(&info, "refinement_max_steps", r.max_steps as u64)?;
+        scalar_attr(&info, "refinement_residual_tol_ha", r.residual_tol_ha)?;
+    }
+    // Keep the original scalar datasets for readers and mirror them for h5glance.
     for (key, value) in [
         ("energy_ha", sol.stats.energy),
         ("energy_ev", sol.stats.ev()),
@@ -414,6 +430,7 @@ fn save(path: &Path, cfg: &Config, raw: &str, sol: &Solution) -> Result<()> {
         info.new_dataset::<f64>()
             .create(key)?
             .write_scalar(&value)?;
+        scalar_attr(&info, key, value)?;
     }
     file.flush()?;
     Ok(())

@@ -1,0 +1,298 @@
+diff --git a/README_new.md b/README_new.md
+index 8957aab..51c326b 100644
+--- a/README_new.md
++++ b/README_new.md
+@@ -138,9 +138,42 @@ OPENBLAS_NUM_THREADS=1 python src/python/verify_br_ground.py data out/ground_sta
+ 
+ Скрипт строит три потенциала Br по их типам и параметрам из исходных HDF5. Он находит две нижние энергии методом `eigsh`, используя FFT для действия гамильтониана. Ключ `--half-dx` добавляет расчёт с удвоенным числом узлов по каждой оси. В CSV строки `input` относятся к исходным волнам, `rssfm` — к новым. Столбцы `P_15` и `P_ref_15` содержат интегралы нормированной плотности в области, где модуль каждой координаты превышает 15 а.е.
+ 
++## Просмотр параметров HDF5
++
++После расчёта основные результаты и параметры сеток можно посмотреть одной командой.
++
++```bash
++h5glance --attrs out/ground_state/br_external.hdf5
++```
++
++Файл по-прежнему содержит `WaveFunction/psi_re`, `WaveFunction/psi_im`, координатные и импульсные оси, параметры `AtomicPotential` и все прежние наборы данных. В группе `GroundState` значения четырёх скалярных наборов данных продублированы в одноимённых атрибутах.
++
++| Атрибуты `GroundState` | Значение |
++|---|---|
++| `energy_ha`, `energy_ev` | Энергия сохранённой волновой функции в Хартри и эВ |
++| `norm_sq`, `residual_ha` | Квадрат нормы и невязка $R$ в Хартри после округления волны для записи |
++| `last_block_delta_ha` | $\lvert E_k-E_{k-1}\rvert$ за последний блок мнимого времени до возможного уточнения |
++| `dt`, `n_steps`, `max_blocks` | Шаг мнимого времени в а.е., шагов в блоке и ограничение на число блоков |
++| `blocks`, `total_steps` | Выполнено блоков и шагов мнимого времени. Шаги уточнения считаются отдельно |
++| `energy_tol_ha`, `residual_tol_ha` | Заданные пороги изменения энергии и невязки |
++| `corrections` | Число выполненных шагов уточнения |
++| `refinement_max_steps`, `refinement_residual_tol_ha` | Ограничение на число шагов и порог невязки в двойной точности. Присутствуют при наличии `[refinement]` |
++| `method`, `config_toml` | Метод и полный текст исходного TOML |
++
++Для эрмитова дискретного гамильтониана `residual_ha` равен среднеквадратичному разбросу энергии. Ни этот разброс, ни `last_block_delta_ha` сами по себе не определяют погрешность энергии относительно точного основного состояния в непрерывном пространстве.
++
++В группах `Xspace` и `Pspace` атрибуты `dim`, `n`, `n_total` и `units` задают размерность, числа узлов по осям, общее число узлов и единицы. Векторы идут в порядке осей от нулевой до последней.
++
++| Группа | Шаг | Первый и последний узлы | Правая граница без включения |
++|---|---|---|---|
++| `Xspace` | `dx` | `x_min`, `x_max` | `x_end_exclusive` |
++| `Pspace` | `dp` | `p_min`, `p_max` | `p_end_exclusive` |
++
++Например, для `br_external.toml` при 120 узлах и шаге 0.5 координаты идут от −30 до 29.5. Правая граница интервала равна 30. По каждой оси $\Delta p=2\pi/(N\Delta x)$.
++
+ ## Передача в расчёт по действительному времени
+ 
+-Новые файлы содержат `WaveFunction/psi_re`, `WaveFunction/psi_im`, оси `Xspace/x0`, …, импульсные сетки `Pspace` и параметры `AtomicPotential`. В группе `GroundState` лежат `energy_ha`, `energy_ev`, `norm_sq` и `residual_ha`. Исходный TOML сохранён в атрибуте `config_toml`. Группа `TimeFFT` не создаётся, так как энергия найдена непосредственно из гамильтониана.
++Группа `TimeFFT` не создаётся, так как энергия найдена непосредственно из гамильтониана.
+ 
+ В TOML для `run_2e1d` укажите
+ 
+diff --git a/src/scenarios/ground_state/tests.rs b/src/scenarios/ground_state/tests.rs
+index 5e39472..914e5fb 100644
+--- a/src/scenarios/ground_state/tests.rs
++++ b/src/scenarios/ground_state/tests.rs
+@@ -30,6 +30,23 @@ fn constant_energy_does_not_override_residual() -> Result<()> {
+     Ok(())
+ }
+ 
++#[test]
++fn last_block_delta_uses_the_two_final_energies() -> Result<()> {
++    let mut cfg: Config = toml::from_str(EXTERNAL)?;
++    cfg.time.energy_tol_ha = 0.125;
++    let mut energies = [-0.5, -0.625, -0.6875, -0.71875].into_iter();
++    let (_, blocks, delta) = iterate(&cfg, |_| {
++        Ok(Stats {
++            energy: energies.next().unwrap(),
++            norm_sq: 1.,
++            residual: 0.,
++        })
++    })?;
++    assert_eq!(blocks, 3);
++    assert_eq!(delta, 0.03125);
++    Ok(())
++}
++
+ #[test]
+ fn plane_wave_has_expected_kinetic_energy() -> Result<()> {
+     for d in 1..=4 {
+@@ -105,6 +122,41 @@ fn shifted_oscillator_3d_and_hdf5_roundtrip() -> Result<()> {
+     assert!((sol.stats.energy - 1.5).abs() < 2e-6);
+     let path = std::env::temp_dir().join(format!("rssfm-state-3d-{}.hdf5", std::process::id()));
+     save(&path, &cfg, raw, &sol)?;
++    {
++        let file = hdf5::File::open(&path)?;
++        let info = file.group("GroundState")?;
++        assert!(!info
++            .attr_names()?
++            .iter()
++            .any(|k| k.starts_with("refinement_")));
++        let x = file.group("Xspace")?;
++        assert_eq!(
++            x.attr("n")?.read_raw::<u64>()?,
++            x.dataset("n")?.read_raw::<u64>()?
++        );
++        assert_eq!(
++            x.attr("dx")?.read_raw::<F>()?,
++            x.dataset("dx")?.read_raw::<F>()?
++        );
++        for (space, axis) in [(x, "x"), (file.group("Pspace")?, "p")] {
++            assert_eq!(space.attr("dim")?.read_scalar::<u64>()?, 3);
++            assert_eq!(space.attr("n_total")?.read_scalar::<u64>()?, 16 * 20 * 24);
++            assert_eq!(space.attr("n")?.read_raw::<u64>()?, [16, 20, 24]);
++            let step = space.attr(&format!("d{axis}"))?.read_raw::<F>()?;
++            let min = space.attr(&format!("{axis}_min"))?.read_raw::<F>()?;
++            let max = space.attr(&format!("{axis}_max"))?.read_raw::<F>()?;
++            let end = space
++                .attr(&format!("{axis}_end_exclusive"))?
++                .read_raw::<F>()?;
++            for (i, &n) in cfg.grid.n.iter().enumerate() {
++                let values = space.dataset(&format!("{axis}{i}"))?.read_raw::<F>()?;
++                assert_eq!(min[i], values[0]);
++                assert_eq!(max[i], values[n - 1]);
++                assert!((end[i] - max[i] - step[i]).abs() < 2e-6);
++                assert!((end[i] - min[i] - n as F * step[i]).abs() < 2e-6);
++            }
++        }
++    }
+     let restored = WaveFunction3D::init_from_hdf5(path.to_str().unwrap());
+     fs::remove_file(path)?;
+     assert_eq!(restored.x.n, [16, 20, 24]);
+@@ -130,6 +182,30 @@ fn bromine_energy_and_hdf5_roundtrip() -> Result<()> {
+     assert!(sol.stats.residual < 1e-6);
+     let path = std::env::temp_dir().join(format!("rssfm-state-{}.hdf5", std::process::id()));
+     save(&path, &cfg, EXTERNAL, &sol)?;
++    {
++        let info = hdf5::File::open(&path)?.group("GroundState")?;
++        for name in ["energy_ha", "energy_ev", "residual_ha", "norm_sq"] {
++            assert_eq!(
++                info.attr(name)?.read_scalar::<f64>()?,
++                info.dataset(name)?.read_scalar::<f64>()?
++            );
++        }
++        assert_eq!(info.attr("dt")?.read_scalar::<F>()?, cfg.time.dt);
++        assert_eq!(
++            info.attr("total_steps")?.read_scalar::<u64>()?,
++            (sol.blocks * cfg.time.n_steps) as u64
++        );
++        assert_eq!(
++            info.attr("last_block_delta_ha")?.read_scalar::<f64>()?,
++            sol.last_block_delta_ha
++        );
++        assert!(sol.last_block_delta_ha <= cfg.time.energy_tol_ha);
++        assert_eq!(
++            info.attr("refinement_residual_tol_ha")?
++                .read_scalar::<f64>()?,
++            cfg.refinement.as_ref().unwrap().residual_tol_ha
++        );
++    }
+     let restored = WaveFunction1D::init_from_hdf5(path.to_str().unwrap());
+     assert_eq!(restored.psi.into_dyn(), sol.psi);
+     compare(path.to_str().unwrap(), &sol.psi, &v, &cfg.grid)?;
+diff --git a/src/scenarios/run_ground_state.rs b/src/scenarios/run_ground_state.rs
+index 7393d5a..f63056f 100644
+--- a/src/scenarios/run_ground_state.rs
++++ b/src/scenarios/run_ground_state.rs
+@@ -195,6 +195,7 @@ struct Solution {
+     psi: ArrayD<C>,
+     stats: Stats,
+     blocks: usize,
++    last_block_delta_ha: f64,
+     corrections: usize,
+ }
+ 
+@@ -214,7 +215,7 @@ macro_rules! solve {
+         let particles = $particles;
+         let mut solver = $solver::new(&particles, &wave.x, potential, |_| C::new(0., 0.));
+         let mut t = Tspace::new(0., $cfg.time.dt, $cfg.time.n_steps, 1);
+-        let (stats, blocks) = iterate($cfg, |advance| {
++        let (stats, blocks, last_block_delta_ha) = iterate($cfg, |advance| {
+             if advance {
+                 solver.time_step_evol(&mut wave, &mut t);
+             }
+@@ -225,6 +226,7 @@ macro_rules! solve {
+             psi: wave.psi.into_dyn(),
+             stats,
+             blocks,
++            last_block_delta_ha,
+             corrections: 0,
+         }
+     }};
+@@ -281,7 +283,10 @@ fn solve_ground(cfg: &Config, v: &ArrayD<f64>) -> Result<Solution> {
+     })
+ }
+ 
+-fn iterate(cfg: &Config, mut step: impl FnMut(bool) -> Result<Stats>) -> Result<(Stats, usize)> {
++fn iterate(
++    cfg: &Config,
++    mut step: impl FnMut(bool) -> Result<Stats>,
++) -> Result<(Stats, usize, f64)> {
+     let t = &cfg.time;
+     let mut prev = step(false)?;
+     let mut stable = 0;
+@@ -300,13 +305,18 @@ fn iterate(cfg: &Config, mut step: impl FnMut(bool) -> Result<Stats>) -> Result<
+             stable = 0
+         }
+         if stable >= 3 {
+-            return Ok((now, block));
++            return Ok((now, block, delta));
+         }
+         prev = now;
+     }
+     Err(format!("no convergence in {} blocks, E={:.10} Ha, residual={:.3e} Ha. Increase max_blocks or reduce dt. Check precision.",t.max_blocks,prev.energy,prev.residual).into())
+ }
+ 
++fn scalar_attr<T: hdf5::H5Type>(group: &hdf5::Group, name: &str, value: T) -> Result<()> {
++    group.new_attr::<T>().create(name)?.write_scalar(&value)?;
++    Ok(())
++}
++
+ fn save(path: &Path, cfg: &Config, raw: &str, sol: &Solution) -> Result<()> {
+     use hdf5::types::VarLenUnicode;
+     use std::str::FromStr;
+@@ -331,10 +341,23 @@ fn save(path: &Path, cfg: &Config, raw: &str, sol: &Solution) -> Result<()> {
+     let x = file.create_group("Xspace")?;
+     let p = file.create_group("Pspace")?;
+     let g = &cfg.grid;
++    let counts: Vec<u64> = g.n.iter().map(|&n| n as u64).collect();
+     x.new_dataset_builder().with_data(&g.dx).create("dx")?;
+-    x.new_dataset_builder()
+-        .with_data(&g.n.iter().map(|&n| n as u64).collect::<Vec<_>>())
+-        .create("n")?;
++    x.new_dataset_builder().with_data(&counts).create("n")?;
++    for space in [&x, &p] {
++        scalar_attr(space, "dim", counts.len() as u64)?;
++        scalar_attr(space, "n_total", sol.psi.len() as u64)?;
++        space.new_attr_builder().with_data(&counts).create("n")?;
++        attr(space, "units", "a.u.")?;
++    }
++
++    // The last stored point and the excluded FFT boundary differ by one step.
++    let mut x_max = Vec::new();
++    let mut x_end = Vec::new();
++    let mut dp = Vec::new();
++    let mut p_min = Vec::new();
++    let mut p_max = Vec::new();
++    let mut p_end = Vec::new();
+     for (i, &n) in g.n.iter().enumerate() {
+         let axis: Vec<_> = (0..n).map(|j| g.x0[i] + g.dx[i] * j as F).collect();
+         let momentum: Vec<_> = (0..n)
+@@ -346,6 +369,24 @@ fn save(path: &Path, cfg: &Config, raw: &str, sol: &Solution) -> Result<()> {
+         p.new_dataset_builder()
+             .with_data(&momentum)
+             .create(format!("p{i}").as_str())?;
++        x_max.push(axis[n - 1]);
++        x_end.push(g.x0[i] + n as F * g.dx[i]);
++        dp.push(2. * rssfm::config::PI / (n as F * g.dx[i]));
++        p_min.push(momentum[0]);
++        p_max.push(momentum[n - 1]);
++        p_end.push(-momentum[0]);
++    }
++    for (space, name, values) in [
++        (&x, "dx", &g.dx),
++        (&x, "x_min", &g.x0),
++        (&x, "x_max", &x_max),
++        (&x, "x_end_exclusive", &x_end),
++        (&p, "dp", &dp),
++        (&p, "p_min", &p_min),
++        (&p, "p_max", &p_max),
++        (&p, "p_end_exclusive", &p_end),
++    ] {
++        space.new_attr_builder().with_data(values).create(name)?;
+     }
+     let pot = file.create_group("AtomicPotential")?;
+     attr(&pot, "analitic_expression", &cfg.potential.expression)?;
+@@ -365,12 +406,21 @@ fn save(path: &Path, cfg: &Config, raw: &str, sol: &Solution) -> Result<()> {
+             "SSFM imaginary time"
+         },
+     )?;
+-    info.new_attr::<u64>()
+-        .create("corrections")?
+-        .write_scalar(&(sol.corrections as u64))?;
+-    info.new_attr::<u64>()
+-        .create("blocks")?
+-        .write_scalar(&(sol.blocks as u64))?;
++    let t = &cfg.time;
++    scalar_attr(&info, "dt", t.dt)?;
++    scalar_attr(&info, "n_steps", t.n_steps as u64)?;
++    scalar_attr(&info, "max_blocks", t.max_blocks as u64)?;
++    scalar_attr(&info, "blocks", sol.blocks as u64)?;
++    scalar_attr(&info, "total_steps", (sol.blocks * t.n_steps) as u64)?;
++    scalar_attr(&info, "energy_tol_ha", t.energy_tol_ha)?;
++    scalar_attr(&info, "residual_tol_ha", t.residual_tol_ha)?;
++    scalar_attr(&info, "last_block_delta_ha", sol.last_block_delta_ha)?;
++    scalar_attr(&info, "corrections", sol.corrections as u64)?;
++    if let Some(r) = &cfg.refinement {
++        scalar_attr(&info, "refinement_max_steps", r.max_steps as u64)?;
++        scalar_attr(&info, "refinement_residual_tol_ha", r.residual_tol_ha)?;
++    }
++    // Keep the original scalar datasets for readers and mirror them for h5glance.
+     for (key, value) in [
+         ("energy_ha", sol.stats.energy),
+         ("energy_ev", sol.stats.ev()),
+@@ -380,6 +430,7 @@ fn save(path: &Path, cfg: &Config, raw: &str, sol: &Solution) -> Result<()> {
+         info.new_dataset::<f64>()
+             .create(key)?
+             .write_scalar(&value)?;
++        scalar_attr(&info, key, value)?;
+     }
+     file.flush()?;
+     Ok(())
