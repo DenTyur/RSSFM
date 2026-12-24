@@ -1,0 +1,64 @@
+# Br⁻, два одномерных электрона. Импульс 2 фс, E0 = 0.035 а.е.
+# Сначала run_ground_state с params/ground_state/br_interact.toml.
+# Пример параметров запуска. Сходимость по сетке, dt и поглотителю проверяйте отдельно.
+[constants]
+au_to_fs = 0.024188843
+T_fs = 2.0
+t_step_fs = 0.1
+
+[grid]
+x0 = [-30.0, -30.0]
+dx = [0.5, 0.5]
+n = [320, 320]  # [-30, 130) по каждой оси
+
+["atomic potential"]
+expression = "z/sqrt(x0^2+a^2) + z/sqrt(x1^2+a^2) + 1/sqrt((x1-x0)^2+b^2)"
+parameters = { z = -1.0, a = 1.66, b = 2.6 }
+
+["initial state"]
+hdf5_file = "out/ground_state/br_interact.hdf5"
+extend_to_grid = true
+renormalize = true
+
+[time]
+t0 = 0.0
+dt = "t_step_fs / au_to_fs / n_steps"
+n_steps = 100
+nt = 20
+
+["external field"]
+pulse_shape = "UnipolarPulse"
+amplitude = 0.035
+omega = "PI * au_to_fs / T_fs"
+x_envelop = 30.0
+
+["absorbing potential"]
+model = "absorbing_potential_2d_asim"
+region = [[-25.0, 110.0], [-25.0, 110.0]]
+alpha = 0.4
+
+["ionization probabilities r_surfaces"]
+r_surf = [8.0, 10.0, 15.0, 20.0]
+save_plot = true
+
+["survival probability"]
+save_data = true
+save_plot = false
+
+[output]
+directory = "out/evolution/br_2fs_2e1d"
+save_final_hdf5 = true
+save_time_series_grid = true
+save_wavefunctions_hdf5 = false
+save_plots_png = false
+stride = 4
+
+[[particles]]
+dim = 1
+mass = 1.0
+charge = -1.0
+
+[[particles]]
+dim = 1
+mass = 1.0
+charge = -1.0

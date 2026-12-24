@@ -286,6 +286,22 @@ path = "src/scenarios/run_sym2e1d.rs"
 name = "run_ground_state"
 path = "src/scenarios/run_ground_state.rs"
 
+[[bin]]
+name = "run1d"
+path = "src/scenarios/run1d.rs"
+
+[[bin]]
+name = "run2d"
+path = "src/scenarios/run2d.rs"
+
+[[bin]]
+name = "run3d"
+path = "src/scenarios/run3d.rs"
+
+[[bin]]
+name = "run4d"
+path = "src/scenarios/run4d.rs"
+
 [features]
 default = ["openblas-static"]
 openblas-static = ["ndarray-linalg/openblas-static"]

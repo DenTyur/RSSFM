@@ -22,11 +22,15 @@ pub enum NumOrExpr {
 impl NumOrExpr {
     /// Вычислить значение из контекста (имена -> числа). Число возвращается как есть.
     pub fn eval(&self, ctx: &HashMap<String, f64>) -> f64 {
+        self.try_eval(ctx).unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    pub fn try_eval(&self, ctx: &HashMap<String, f64>) -> Result<f64, String> {
         match self {
-            NumOrExpr::Num(v) => *v,
+            NumOrExpr::Num(v) => Ok(*v),
             NumOrExpr::Str(s) => {
                 let expr = meval::Expr::from_str(s)
-                    .unwrap_or_else(|_| panic!("не удалось разобрать выражение: {s:?}"));
+                    .map_err(|e| format!("не удалось разобрать выражение {s:?}: {e}"))?;
                 let mut c = meval::Context::new();
                 c.var("PI", rssfm::config::PI as f64);
                 c.var("pi", rssfm::config::PI as f64);
@@ -34,7 +38,7 @@ impl NumOrExpr {
                     c.var(name.clone(), *val);
                 }
                 expr.eval_with_context(&c)
-                    .unwrap_or_else(|e| panic!("ошибка вычисления выражения {s:?}: {e}"))
+                    .map_err(|e| format!("ошибка вычисления выражения {s:?}: {e}"))
             }
         }
     }

@@ -1,0 +1,55 @@
+# run3d, частицы [3]. Короткий пример в атомных единицах.
+# Сначала запустите run_ground_state с params/ground_state/soft_coulomb_3d.toml.
+[constants]
+duration = 1.0
+
+[grid]
+x0 = [-12.0, -12.0, -12.0]
+dx = [0.75, 0.75, 0.75]
+n = [32, 32, 32]
+
+["atomic potential"]
+expression = "-Z/sqrt(x0^2+x1^2+x2^2+a^2)"
+parameters = { Z = 1.0, a = 1.0 }
+
+["initial state"]
+hdf5_file = "out/ground_state/soft_coulomb_3d.hdf5"
+renormalize = true
+
+[time]
+t0 = 0.0
+dt = "duration / (nt * n_steps)"
+n_steps = 4
+nt = 16
+
+["external field"]
+pulse_shape = "UnipolarPulse"
+amplitude = 0.035
+omega = "PI / duration"
+x_envelop = 30.0
+
+["ionization probabilities r_surfaces"]
+r_surf = [2.0, 3.0]
+save_plot = true
+
+["survival probability"]
+save_data = true
+save_plot = false
+
+["time fft"]
+point = [0.0, 0.0, 0.0]
+save_data = true
+save_plot = true
+
+[output]
+directory = "out/evolution/soft_coulomb_3d"
+save_final_hdf5 = true
+save_time_series_grid = true
+save_wavefunctions_hdf5 = false
+save_plots_png = false
+stride = 4
+
+[[particles]]
+dim = 3
+mass = 1.0
+charge = -1.0

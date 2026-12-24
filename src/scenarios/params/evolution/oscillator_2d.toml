@@ -1,0 +1,53 @@
+# run2d, частицы [2]. Короткий пример в атомных единицах.
+[constants]
+duration = 1.0
+
+[grid]
+x0 = [-6.0, -6.0]
+dx = [0.375, 0.375]
+n = [32, 32]
+
+["atomic potential"]
+expression = "0.5*(x0^2+x1^2)"
+
+["initial state"]
+gaussian_width = 1.0
+renormalize = true
+
+[time]
+t0 = 0.0
+dt = "duration / (nt * n_steps)"
+n_steps = 4
+nt = 16
+
+["external field"]
+pulse_shape = "UnipolarPulse"
+amplitude = 0.035
+omega = "PI / duration"
+x_envelop = 30.0
+
+["ionization probabilities r_surfaces"]
+r_surf = [2.0, 3.0]
+save_plot = true
+
+["survival probability"]
+save_data = true
+save_plot = false
+
+["time fft"]
+point = [0.0, 0.0]
+save_data = true
+save_plot = true
+
+[output]
+directory = "out/evolution/oscillator_2d"
+save_final_hdf5 = true
+save_time_series_grid = true
+save_wavefunctions_hdf5 = false
+save_plots_png = false
+stride = 4
+
+[[particles]]
+dim = 2
+mass = 1.0
+charge = -1.0

@@ -1,8 +1,11 @@
 //! Ground state in imaginary time. See README_new.md for the TOML schema.
+mod analytic;
 #[path = "ground_state/diagnostics.rs"]
 mod diagnostics;
 use diagnostics::{compare, measure, Stats};
-use ndarray::{ArrayD, IxDyn};
+use ndarray::ArrayD;
+#[cfg(test)]
+use ndarray::IxDyn;
 use rssfm::{
     common::{particle::Particle, tspace::Tspace},
     dim1::{space::Xspace1D, wave_function::WaveFunction1D},
@@ -128,39 +131,14 @@ impl Config {
 // string inside parallel SSFM loops and share the same samples with H psi.
 impl Potential {
     fn sample(&self, grid: &Grid) -> Result<ArrayD<f64>> {
-        let expr: meval::Expr = self.expression.parse()?;
-        let mut ctx = meval::Context::new();
-        for (name, &value) in &self.parameters {
-            if !value.is_finite()
-                || !name.starts_with(|c: char| c.is_ascii_alphabetic())
-                || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-                || matches!(
-                    name.as_str(),
-                    "x0" | "x1" | "x2" | "x3" | "pi" | "e" | "expression" | "analitic_expression"
-                )
-            {
-                return Err(format!("invalid or reserved parameter {name}").into());
-            }
-            ctx.var(name, value);
-        }
-        let mut v = ArrayD::zeros(IxDyn(&grid.n));
-        for (idx, elem) in v.indexed_iter_mut() {
-            for (axis, name) in ["x0", "x1", "x2", "x3"]
-                .iter()
-                .take(grid.n.len())
-                .enumerate()
-            {
-                ctx.var(
-                    *name,
-                    grid.x0[axis] as f64 + idx[axis] as f64 * grid.dx[axis] as f64,
-                );
-            }
-            *elem = expr.eval_with_context(&ctx)?;
-            if !(*elem as F).is_finite() {
-                return Err(format!("nonfinite potential at {idx:?}").into());
-            }
-        }
-        Ok(v)
+        analytic::sample(
+            &self.expression,
+            &self.parameters,
+            &grid.n,
+            &grid.x0,
+            &grid.dx,
+            |v| v,
+        )
     }
 }
 impl Grid {
