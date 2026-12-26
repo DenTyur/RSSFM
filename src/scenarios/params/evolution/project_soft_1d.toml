@@ -1,0 +1,50 @@
+# run1d. Сначала запустите run_bound_states с параметрами soft_1d.toml.
+solver = "ssfm"
+
+[grid]
+x0 = [-64.0]
+dx = [0.25]
+n = [512]
+
+["initial state"]
+hdf5_file = "out/levels/soft_1d/state_000.hdf5"
+
+["atomic potential"]
+expression = "-1/sqrt(x0^2+1)"
+
+["external field"]
+pulse_shape = "UnipolarPulse"
+amplitude = 0.09
+omega = "PI/20.0"
+x_envelop = 30.0
+
+[time]
+t0 = 0.0
+dt = 0.025
+n_steps = 2
+nt = 400
+
+[projections]
+files = [
+    "out/levels/soft_1d/state_000.hdf5",
+    "out/levels/soft_1d/state_001.hdf5",
+    "out/levels/soft_1d/state_002.hdf5",
+    "out/levels/soft_1d/state_003.hdf5",
+    "out/levels/soft_1d/state_004.hdf5",
+]
+labels = ["state 0", "state 1", "state 2", "state 3", "state 4"]
+save_plot = true
+individual_plots = true
+
+["survival probability"]
+save_data = true
+save_plot = false
+
+[output]
+directory = "out/projections/soft_1d"
+save_final_hdf5 = true
+
+[[particles]]
+dim = 1
+charge = -1.0
+mass = 1.0

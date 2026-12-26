@@ -12,9 +12,22 @@ pub enum CacheMode {
     Cached,
 }
 
+#[derive(Deserialize, Default, PartialEq, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+pub enum Method {
+    #[default]
+    Ssfm,
+    #[serde(alias = "cn")]
+    CrankNicolson,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Input {
+    #[serde(default)]
+    pub solver: Method,
+    pub cn_tolerance: Option<f64>,
+    pub cn_max_iterations: Option<usize>,
     #[serde(default)]
     pub phase_cache: CacheMode,
     #[serde(default)]
@@ -36,6 +49,7 @@ pub struct Input {
     pub right: Option<Planes>,
     #[serde(rename = "survival probability")]
     pub survival: Option<config::SurvivalCfg>,
+    pub projections: Option<projections::Settings>,
     #[serde(rename = "time fft")]
     pub fft: Option<config::TimeFftCfg>,
     pub output: Output,
@@ -193,6 +207,18 @@ impl Input {
             size = size.checked_mul(n[i]).ok_or("grid too large")?;
         }
         size.checked_mul(32).ok_or("grid too large")?;
+        let cn = self.solver == Method::CrankNicolson;
+        if cn && (n.iter().any(|&v| v < 3) || self.phase_cache == CacheMode::Cached) {
+            return Err("CN needs interior points and does not use phase_cache=cached".into());
+        }
+        if (self.cn_tolerance.is_some() || self.cn_max_iterations.is_some()) && (!cn || D == 1) {
+            return Err("iteration settings only apply to multidimensional CN".into());
+        }
+        if self.cn_tolerance.is_some_and(|eps| !(eps > 0. && eps < 1.))
+            || self.cn_max_iterations == Some(0)
+        {
+            return Err("need 0 < cn_tolerance < 1 and cn_max_iterations > 0".into());
+        }
         let time = &self.time;
         let mut ctx = self.constants.clone();
         ctx.insert("n_steps".into(), time.n_steps as f64);
@@ -243,7 +269,7 @@ impl Input {
     pub fn initial_wave(&self, space: &Space) -> Result<ArrayD<C>> {
         let init = &self.initial;
         let mut psi = if let Some(path) = &init.hdf5_file {
-            read_wave(path, space, init.extend_to_grid)?
+            read_wave(path, space, init.extend_to_grid, true)?
         } else {
             let w = self.val(init.gaussian_width.as_ref().unwrap())?;
             ArrayD::from_shape_fn(IxDyn(&space.n), |index| {
@@ -251,6 +277,15 @@ impl Input {
                 C::new((-0.5 * r2).exp(), 0.)
             })
         };
+        // The CN zero boundary must also apply to the reference used by
+        // survival measurements and to the initial normalization.
+        if self.solver == Method::CrankNicolson {
+            for a in 0..D {
+                for j in [0, space.n[a] - 1] {
+                    psi.index_axis_mut(ndarray::Axis(a), j).fill(C::default());
+                }
+            }
+        }
         let norm =
             (psi.iter().map(|z| z.norm_sqr() as f64).sum::<f64>() * volume(space)).sqrt() as F;
         if !norm.is_finite() || norm <= 0. {
@@ -264,7 +299,12 @@ impl Input {
 }
 
 // Aligned grids may overlap only partially (e.g. asymmetric boxes for a pulse).
-fn read_wave(path: &str, space: &Space, extend: bool) -> Result<ArrayD<C>> {
+pub(super) fn read_wave(
+    path: &str,
+    space: &Space,
+    extend: bool,
+    allow_crop: bool,
+) -> Result<ArrayD<C>> {
     use ndarray::{Axis, Slice};
     let file = hdf5::File::open(path)?;
     let wf = file.group("WaveFunction")?;
@@ -296,6 +336,7 @@ fn read_wave(path: &str, space: &Space, extend: bool) -> Result<ArrayD<C>> {
         if !shift.is_finite()
             || shift >= space.n[i] as f64
             || shift <= -(n as f64)
+            || (!allow_crop && (shift < 0. || shift + n as f64 > space.n[i] as f64))
             || (!extend && (n != space.n[i] || shift != 0.))
             || axis
                 .iter()

@@ -115,8 +115,7 @@ impl CrankNicolson1D {
     pub fn new(x_grid: &Xspace1D, params: ECSParams) -> Self {
         let grid = ECSGrid1D::new(x_grid, params);
         let n = grid.n_nodes();
-        // Шаг по параметрической координате (постоянный)
-        let ds = x_grid.dx[0];
+        assert!(n >= 3, "Dirichlet grid needs at least 3 nodes");
 
         let mut alpha = Array1::<C>::zeros(n);
         let mut beta = Array1::<C>::zeros(n);
@@ -194,7 +193,10 @@ impl CrankNicolson1D {
         multizip((wf.psi.iter_mut(), self.grid.s.iter(), self.grid.x.iter()))
             .par_bridge()
             .for_each(|(psi_i, &s_i, &x_i)| {
-                if s_i.abs() <= self.grid.params.r0 {
+                if s_i.abs() <= self.grid.params.r0
+                    && s_i != self.grid.s[0]
+                    && s_i != self.grid.s[self.grid.s.len() - 1]
+                {
                     *psi_i = init_fn(x_i.re); // внутри R0 x действителен
                 } else {
                     *psi_i = Complex::new(0.0, 0.0);
@@ -248,7 +250,7 @@ impl CrankNicolson1D {
     /// * `t` — объект [`Tspace`], содержащий текущее время `t.current` и шаг `t.dt`.
     ///   После выполнения шага `t.current` увеличивается на `t.dt`.
     /// * `potential` — замыкание, возвращающее значение потенциала $V(x,t)$ в комплексной точке $x$
-    ///   и в момент времени `t.current`.
+    ///   и в середине шага `t.current + 0.5 * t.dt`.
     ///
     /// # Детали реализации
     ///
@@ -284,6 +286,9 @@ impl CrankNicolson1D {
         F1: Fn(C, F) -> C + Sync,
     {
         let n = self.grid.n_nodes();
+        assert_eq!(wf.psi.len(), n);
+        wf.psi[0] = C::default();
+        wf.psi[n - 1] = C::default();
         let psi_old = &wf.psi;
         let dt_c = Complex::new(t.dt, 0.0);
         let i_dt_half = I * dt_c * 0.5;
@@ -302,8 +307,12 @@ impl CrankNicolson1D {
         .enumerate()
         .par_bridge()
         .for_each(|(i, (d_i, a_diag_i, a_low_i, a_up_i))| {
+            if i == 0 || i + 1 == n {
+                *a_diag_i = C::from(1.);
+                return;
+            }
             let x_i = self.grid.x[i];
-            let v = potential(x_i, t.current);
+            let v = potential(x_i, t.current + 0.5 * t.dt);
 
             let alpha_i = self.alpha[i];
             let beta_i = self.beta[i];
@@ -361,15 +370,11 @@ impl CrankNicolson1D {
     /// $$ \hat H = -\frac12 \frac{d^2}{dx^2} + iA(t)\frac{d}{dx} + V_{\text{atom}}(x). $$
     /// Дискретизация на неравномерной комплексной сетке \(x_j\):
     /// - Оператор второй производной даёт трёхточечные коэффициенты \(\alpha_j,\beta_j,\gamma_j\) (из конструктора).
-    /// - Оператор первой производной аппроксимируется центральной разностью:
-    ///   $$ \left.\frac{d\psi}{dx}\right|_j \approx \frac{\psi_{j+1} - \psi_{j-1}}{2\Delta x_j}, $$
-    ///   где \(\Delta x_j = (x_{j+1} - x_{j-1})/2\) (комплексное).
-    ///   Его вклад в гамильтониан: \(iA(t)\frac{d\psi}{dx}\) даёт добавки к недиагональным элементам:
-    ///   $$ p_j^- = -\frac{iA}{2\Delta x_j} \quad\text{(коэффициент при }\psi_{j-1}\text{)}, $$
-    ///   $$ p_j^+ = +\frac{iA}{2\Delta x_j} \quad\text{(коэффициент при }\psi_{j+1}\text{)}. $$
-    ///
-    /// Полные коэффициенты для узла \(j\):
-    /// $$ \alpha_j^{\text{tot}} = \alpha_j + p_j^-,\quad \beta_j^{\text{tot}} = \beta_j,\quad \gamma_j^{\text{tot}} = \gamma_j + p_j^+. $$
+    /// - Для первой производной используем трёхточечную формулу с шагами
+    ///   $l=x_j-x_{j-1}$, $r=x_{j+1}-x_j$. Вклад $iA\partial_x$ равен
+    ///   $p^-=-iAr/[l(l+r)]$, $p^+=iAl/[r(l+r)]$, $p^0=-p^--p^+$.
+    ///   На однородной сетке получаем обычную центральную разность.
+    ///   Все три поправки прибавляются к соответствующим коэффициентам кинетики.
     ///
     /// Схема Крэнка-Николсон:
     /// $$ \left(I + \frac{i\Delta t}{2}\hat H\right)\psi^{n+1} = \left(I - \frac{i\Delta t}{2}\hat H\right)\psi^n. $$
@@ -419,10 +424,14 @@ impl CrankNicolson1D {
         F2: Fn(F) -> C + Sync,
     {
         let n = self.grid.n_nodes();
+        assert_eq!(wf.psi.len(), n);
+        wf.psi[0] = C::default();
+        wf.psi[n - 1] = C::default();
         let psi_old = &wf.psi;
         let dt_c = Complex::new(t.dt, 0.0);
         let i_dt_half = I * dt_c * 0.5;
-        let A_t = vector_potential(t.current); // комплексное значение векторного потенциала
+        let mid = t.current + 0.5 * t.dt;
+        let A_t = vector_potential(mid); // комплексное значение векторного потенциала
 
         let mut d = Array1::<C>::zeros(n);
         let mut a_diag = Array1::<C>::zeros(n);
@@ -438,23 +447,21 @@ impl CrankNicolson1D {
         .enumerate()
         .par_bridge()
         .for_each(|(i, (d_i, a_diag_i, a_low_i, a_up_i))| {
+            if i == 0 || i + 1 == n {
+                *a_diag_i = C::from(1.);
+                return;
+            }
             let x_i = self.grid.x[i];
-            let v_atomic = total_potential(x_i, t.current);
+            let v_atomic = total_potential(x_i, mid);
 
-            // Вычисляем вклад от iA d/dx
-            let (p_low, p_up) = if i > 0 && i < n - 1 {
-                // Комплексный шаг для производной: (x_{i+1} - x_{i-1})/2
-                let dx_center = (self.grid.x[i + 1] - self.grid.x[i - 1]) * 0.5;
-                let p_low = -I * A_t / (2.0 * dx_center);
-                let p_up = I * A_t / (2.0 * dx_center);
-                (p_low, p_up)
-            } else {
-                (C::new(0.0, 0.0), C::new(0.0, 0.0))
-            };
-
-            let alpha_i = self.alpha[i] + p_low; // обратите внимание: p_low уже с правильным знаком для H
+            // Unequal-spacing derivative at the two ECS interfaces.
+            let l = x_i - self.grid.x[i - 1];
+            let r = self.grid.x[i + 1] - x_i;
+            let p_low = -I * A_t * r / (l * (l + r));
+            let p_up = I * A_t * l / (r * (l + r));
+            let alpha_i = self.alpha[i] + p_low;
             let gamma_i = self.gamma[i] + p_up;
-            let beta_i = self.beta[i];
+            let beta_i = self.beta[i] - (p_low + p_up);
 
             let h_diag = beta_i + v_atomic;
             let h_low = alpha_i;
@@ -538,6 +545,9 @@ impl CrankNicolson1D {
         F1: Fn(C, F) -> C + Sync,
     {
         let n = self.grid.n_nodes();
+        assert_eq!(wf.psi.len(), n);
+        wf.psi[0] = C::default();
+        wf.psi[n - 1] = C::default();
         let psi_old = &wf.psi;
         let dtau_c = Complex::new(t.dt, 0.0);
         let half_dtau = dtau_c * 0.5;
@@ -556,8 +566,12 @@ impl CrankNicolson1D {
         .enumerate()
         .par_bridge()
         .for_each(|(i, (d_i, a_diag_i, a_low_i, a_up_i))| {
+            if i == 0 || i + 1 == n {
+                *a_diag_i = C::from(1.);
+                return;
+            }
             let x_i = self.grid.x[i];
-            let v = potential(x_i, t.current);
+            let v = potential(x_i, t.current + 0.5 * t.dt);
 
             let alpha_i = self.alpha[i];
             let beta_i = self.beta[i];

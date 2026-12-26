@@ -9,15 +9,15 @@ expression = "-c1*exp(-(x0/c2)^2)"
 parameters = { c1 = 0.48, c2 = 0.76 }
 
 ["imaginary time"]
-dt = 0.005
-n_steps = 200           # число шагов между нормировками
+dt = 0.02
+n_steps = 200          # число шагов между нормировками
 max_blocks = 200
-energy_tol_ha = 1e-10
-residual_tol_ha = 3e-5
+energy_tol_ha = 1e-7
+residual_tol_ha = 3e-3
 
 [refinement]
 max_steps = 300
-residual_tol_ha = 1e-11
+residual_tol_ha = 1e-3
 
 [output]
-hdf5_file = "out/ground_state/br_external.hdf5"
+hdf5_file = "out/ground_state/br_external_new.hdf5"

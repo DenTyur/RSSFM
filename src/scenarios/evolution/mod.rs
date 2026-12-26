@@ -11,6 +11,7 @@ use std::{fs, io::Write, path::Path, time::Instant};
 #[path = "../analytic.rs"]
 mod analytic;
 mod cache;
+mod cn;
 #[allow(dead_code)]
 #[path = "../config.rs"]
 mod config;
@@ -22,6 +23,7 @@ mod manifest;
 mod measurements;
 mod output;
 mod pair;
+mod projections;
 use input::Input;
 use measurements::Measurements;
 
@@ -44,7 +46,7 @@ fn volume(x: &Space) -> f64 {
 pub fn run(start: impl FnOnce(Job, Space, ArrayD<C>) -> Result<()>) -> Result<()> {
     use clap::{Arg, ArgAction, Command};
     let args = Command::new(env!("CARGO_BIN_NAME"))
-        .about("Real-time SSFM in the length gauge")
+        .about("Real-time SSFM or Crank-Nicolson in the length gauge")
         .arg(
             Arg::new("config")
                 .long("config")
@@ -84,6 +86,9 @@ pub fn run(start: impl FnOnce(Job, Space, ArrayD<C>) -> Result<()>) -> Result<()
             _ => unreachable!(),
         }
         let plan = cache::Plan::select(&job)?;
+        if job.input.solver == input::Method::CrankNicolson {
+            println!("solver=crank_nicolson boundary=dirichlet");
+        }
         let wave_bytes = job.space.n.iter().product::<usize>() * std::mem::size_of::<C>();
         println!(
             "phase_cache={} phase_table_bytes={} wave_bytes={wave_bytes}",
@@ -115,6 +120,14 @@ impl Job {
     where
         G: GaugedEvolutionSSFM<D, AtomicFn, AbsFn, WF = Wave>,
     {
+        if self.input.solver == input::Method::CrankNicolson {
+            return match self.particles[0].dim {
+                1 => self.evolve_cn::<1>(wave),
+                2 => self.evolve_cn::<2>(wave),
+                3 => self.evolve_cn::<3>(wave),
+                _ => unreachable!(),
+            };
+        }
         let plan = cache::Plan::select(self)?;
         let mode = plan.name();
         if matches!(plan, cache::Plan::Direct) {
@@ -144,7 +157,7 @@ impl Job {
 
     fn propagate<G>(
         &self,
-        mut wave: Wave,
+        wave: Wave,
         gauge: G,
         atomic: AtomicFn,
         absorber: AbsFn,
@@ -154,14 +167,36 @@ impl Job {
     where
         G: GaugedEvolutionSSFM<D, AtomicFn, AbsFn, WF = Wave>,
     {
-        let mut obs = Measurements::new(self, Some(&wave))?;
         let mut solver = Solver::new(&self.particles, &gauge, &wave.x, atomic, absorber);
+        self.integrate(wave, mode, bytes, |w, t, callback| {
+            solver.time_step_evol(w, t, callback);
+            Ok(())
+        })
+    }
+
+    fn integrate(
+        &self,
+        mut wave: Wave,
+        mode: &str,
+        bytes: usize,
+        mut step: impl FnMut(
+            &mut Wave,
+            &mut Tspace,
+            Option<&mut dyn FnMut(&Wave, &Tspace)>,
+        ) -> Result<()>,
+    ) -> Result<()> {
+        let mut obs = Measurements::new(self, Some(&wave))?;
         let mut t = self.time.clone();
         let o = &self.input.output;
         let out = Path::new(&o.directory);
         fs::create_dir_all(out)?;
         let mut log = fs::File::create_new(out.join("output.log"))?;
-        let summary = format!("phase_cache={mode} phase_table_bytes={bytes}");
+        let method = if self.input.solver == input::Method::CrankNicolson {
+            "crank_nicolson"
+        } else {
+            "ssfm"
+        };
+        let summary = format!("phase_cache={mode} phase_table_bytes={bytes} solver={method}");
         println!("{summary}");
         writeln!(log, "{summary}")?;
         let started = Instant::now();
@@ -180,16 +215,16 @@ impl Job {
             let snapshot = i % o.stride == 0 && (o.save_wavefunctions_hdf5 || o.save_plots_png);
             if snapshot && o.momentum {
                 let mut status = Ok(());
-                solver.time_step_evol(
+                step(
                     &mut wave,
                     &mut t,
                     Some(&mut |w, _| {
                         status = output::snapshot(o, w, i, time, true);
                     }),
-                );
+                )?;
                 status?;
             } else {
-                solver.time_step_evol(&mut wave, &mut t, None);
+                step(&mut wave, &mut t, None)?;
             }
             t.current = time;
             if snapshot && o.position {

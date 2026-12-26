@@ -3,6 +3,7 @@ use ndarray::Array1;
 use rssfm::{common::units::AU_TO_EV, dim1::fft_maker::FftMaker1D, traits::fft_maker::FftMaker};
 
 pub struct Measurements {
+    projections: Option<projections::Series>,
     ion: Option<Ionization>,
     reference: Option<Vec<C>>,
     survival: Vec<F>,
@@ -278,6 +279,7 @@ impl Measurements {
             .filter(|s| s.save_data || s.save_plot)
             .and_then(|_| wave.map(|w| w.psi.iter().copied().collect()));
         Ok(Self {
+            projections: projections::Series::new(job, wave)?,
             ion: Ionization::new(job, wave.is_some())?,
             reference,
             survival: vec![],
@@ -291,6 +293,9 @@ impl Measurements {
         let psi = w.psi.as_slice().ok_or("non-contiguous wave")?;
         let dv = volume(&w.x);
         let norm = dv * psi.iter().map(|z| z.norm_sqr() as f64).sum::<f64>();
+        if let Some(projections) = &mut self.projections {
+            projections.add(psi, norm);
+        }
         if let Some(p) = &self.reference {
             let overlap = p
                 .iter()
@@ -315,6 +320,9 @@ impl Measurements {
 
     pub fn finish(self, job: &Job, t: &[F]) -> Result<()> {
         let out = Path::new(&job.input.output.directory);
+        if let Some(projections) = self.projections {
+            projections.save(job, t)?;
+        }
         if let Some(s) = &job.input.survival {
             if s.save_data {
                 let f = hdf5::File::create_excl(out.join("survival_prob.hdf5"))?;

@@ -1,0 +1,17 @@
+[grid]
+x0 = [-64.0]
+dx = [0.25]
+n = [512]
+
+["atomic potential"]
+expression = "-1/sqrt(x0^2+1)"
+
+[states]
+solver = "ssfm"
+count = 5
+residual_tol_ha = 1e-9
+max_iterations = 300
+continuum_threshold_ha = 0.0
+
+[output]
+directory = "out/levels/soft_1d"

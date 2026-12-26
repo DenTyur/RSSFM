@@ -1,0 +1,17 @@
+[grid]
+x0 = [-24.0, -24.0]
+dx = [0.5, 0.5]
+n = [96, 96]
+
+["atomic potential"]
+expression = "-2/sqrt(x0^2+1)-2/sqrt(x1^2+1)+1/sqrt((x0-x1)^2+1)"
+
+[states]
+solver = "ssfm"
+count = 4
+residual_tol_ha = 1e-9
+max_iterations = 300
+
+
+[output]
+directory = "out/levels/pair_2e1d"

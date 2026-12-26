@@ -1,3 +1,4 @@
+use crate::common::representation::Representation;
 use super::space::{Pspace3D, Xspace3D};
 use super::wave_function::WaveFunction3D;
 use crate::config::{C, F, I, PI};
@@ -29,13 +30,15 @@ impl FftMaker3D {
         ndfft_par(&psi.psi, &mut self.psi_temp, &mut self.handler[0], 0);
         ndfft_par(&self.psi_temp, &mut psi.psi, &mut self.handler[1], 1);
         ndfft_par(&psi.psi, &mut self.psi_temp, &mut self.handler[2], 2);
-        psi.psi = self.psi_temp.clone();
+        std::mem::swap(&mut psi.psi, &mut self.psi_temp);
+        psi.representation = Representation::Momentum;
     }
     pub fn do_ifft(&mut self, psi: &mut WaveFunction3D) {
         ndifft_par(&psi.psi, &mut self.psi_temp, &mut self.handler[0], 0);
         ndifft_par(&self.psi_temp, &mut psi.psi, &mut self.handler[1], 1);
         ndifft_par(&psi.psi, &mut self.psi_temp, &mut self.handler[2], 2);
-        psi.psi = self.psi_temp.clone();
+        std::mem::swap(&mut psi.psi, &mut self.psi_temp);
+        psi.representation = Representation::Position;
     }
 
     pub fn modify(&mut self, psi: &mut Array3<C>, x: &Xspace3D, p: &Pspace3D) {

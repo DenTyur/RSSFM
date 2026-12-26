@@ -283,6 +283,10 @@ path = "src/scenarios/run_sym2e1d.rs"
 
 
 [[bin]]
+name = "run_bound_states"
+path = "src/scenarios/run_bound_states.rs"
+
+[[bin]]
 name = "run_ground_state"
 path = "src/scenarios/run_ground_state.rs"
 

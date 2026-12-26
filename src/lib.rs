@@ -22,3 +22,8 @@ pub mod dim4;
 // pub use dim4::*;
 
 pub mod traits;
+
+#[cfg(test)]
+mod ssfm_tests;
+
+pub mod bound_states;

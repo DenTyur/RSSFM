@@ -23,12 +23,12 @@ impl FftMaker1D {
 
     pub fn do_fft(&mut self, psi: &mut WaveFunction1D) {
         ndfft_par(&psi.psi, &mut self.psi_temp, &mut self.handler[0], 0);
-        psi.psi = self.psi_temp.clone();
+        std::mem::swap(&mut psi.psi, &mut self.psi_temp);
         psi.representation = Representation::Momentum;
     }
     pub fn do_ifft(&mut self, psi: &mut WaveFunction1D) {
         ndifft_par(&psi.psi, &mut self.psi_temp, &mut self.handler[0], 0);
-        psi.psi = self.psi_temp.clone();
+        std::mem::swap(&mut psi.psi, &mut self.psi_temp);
         psi.representation = Representation::Position;
     }
 }

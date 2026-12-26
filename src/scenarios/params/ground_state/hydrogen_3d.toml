@@ -1,0 +1,22 @@
+[grid]
+x0 = [-10.0, -10.0, -10.0]
+dx = [0.15625, 0.15625, 0.15625]
+n = [128, 128, 128]
+
+["atomic potential"]
+expression = "-1/max(sqrt(x0^2+x1^2+x2^2),rmin)"
+parameters = { rmin = 0.05507000979981919 }
+
+["imaginary time"]
+dt = 0.01
+n_steps = 10
+max_blocks = 110
+energy_tol_ha = 0.001
+residual_tol_ha = 0.55
+
+[refinement]
+max_steps = 100
+residual_tol_ha = 1e-8
+
+[output]
+hdf5_file = "hydrogen/h_node_128_fine.hdf5"

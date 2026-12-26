@@ -79,7 +79,9 @@ where
 pub trait SSFM {
     type WF;
 
-    /// Эволюция на шаг по времени
+    /// Advances n_steps elementary steps. For a nonempty block, an optional
+    /// callback sees the momentum state at the final time, including the last
+    /// potential half-step. Requesting output does not alter the returned state.
     fn time_step_evol(
         &mut self,
         psi: &mut Self::WF,

@@ -1,5 +1,8 @@
-//! Real-time SSFM in 4 configuration-space dimension(s).
+//! Real-time SSFM or Crank–Nicolson in 4 configuration-space dimension(s).
 mod evolution;
+use rssfm::crank_nicolson::dim4::CrankNicolson4D as CN;
+use rssfm::dim4::fft_maker::FftMaker4D as Fft;
+
 use evolution::{Job, Result};
 use rssfm::dim2::gauge::LenthGauge2D;
 use rssfm::dim4::{

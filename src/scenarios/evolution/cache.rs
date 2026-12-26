@@ -18,7 +18,9 @@ impl Plan {
         // Validate names, arities and parameters without allocating the grid.
         drop(job.potential(true)?);
         drop(job.absorbing()?);
-        if job.input.phase_cache == CacheMode::Direct {
+        if job.input.phase_cache == CacheMode::Direct
+            || job.input.solver == input::Method::CrankNicolson
+        {
             return Ok(Self::Direct);
         }
         if job.particles.len() == 1 {

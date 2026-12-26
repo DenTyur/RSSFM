@@ -26,7 +26,7 @@
 //!
 //! Производные отображения:
 //! - внутри $R_0$: $x' = 1$, $x'' = 0$;
-//! - вне $R_0$: $x' = 1 + i\theta\operatorname{sign}(s)$, $x'' = 0$.
+//! - вне $R_0$: $x' = 1 + i\theta$, $x'' = 0$.
 //!
 //! # Структуры
 //!
@@ -38,7 +38,6 @@ use crate::config::{C, F};
 use crate::dim1::space::Xspace1D;
 use ndarray::Array1;
 use num_complex::Complex;
-use std::f64::consts::PI;
 
 /// Параметры внешнего комплексного масштабирования (ECS).
 ///
@@ -105,10 +104,7 @@ impl ECSGrid1D {
     ///   $$ x = s_j - i\theta (|s_j|-R_0) = s_j - i\theta (-s_j-R_0) = s_j + i\theta (s_j+R_0), $$
     ///   что с учётом знака можно записать единообразно:
     ///   $$ x = s_j + i\theta(|s_j|-R_0)\operatorname{sign}(s_j). $$
-    ///   Производная: $\frac{dx}{ds}=1 + i\theta\operatorname{sign}(s_j)$.
-    ///
-    /// В коде для отрицательной стороны используется `sign = -1.0`, что даёт
-    /// $x = s_j + i\cdot(-1)\cdot\theta\cdot d$ и производную $1 + i\cdot(-1)\cdot\theta$.
+    ///   На обеих внешних ветвях $dx/ds=1+i\theta$.
     ///
     /// # Пример
     /// ```
@@ -128,9 +124,7 @@ impl ECSGrid1D {
         let mut dxds = Array1::<C>::zeros(n);
         let mut d2xds2 = Array1::<C>::zeros(n);
 
-        let tan_theta = params.theta.tan();
         let r0 = params.r0;
-        let ds = x_grid.dx[0];
 
         for (i, &s_val) in s.iter().enumerate() {
             let abs_s = s_val.abs();
@@ -148,9 +142,8 @@ impl ECSGrid1D {
                 x[i] = Complex::new(s_val, sign * f_val);
 
                 let fp = params.theta; // производная d f/ds = theta
-                let fpp = 0.0;
 
-                dxds[i] = Complex::new(1.0, sign * fp);
+                dxds[i] = Complex::new(1.0, fp);
                 d2xds2[i] = Complex::new(0.0, 0.0);
             }
         }

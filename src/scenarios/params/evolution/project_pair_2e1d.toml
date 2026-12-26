@@ -1,0 +1,54 @@
+# run2d. Сначала запустите run_bound_states с параметрами pair_2e1d.toml.
+solver = "ssfm"
+
+[grid]
+x0 = [-24.0, -24.0]
+dx = [0.5, 0.5]
+n = [96, 96]
+
+["initial state"]
+hdf5_file = "out/levels/pair_2e1d/state_000.hdf5"
+
+["atomic potential"]
+expression = "-2/sqrt(x0^2+1)-2/sqrt(x1^2+1)+1/sqrt((x0-x1)^2+1)"
+
+["external field"]
+pulse_shape = "UnipolarPulse"
+amplitude = 0.09
+omega = "PI/10.0"
+x_envelop = 30.0
+
+[time]
+t0 = 0.0
+dt = 0.025
+n_steps = 2
+nt = 200
+
+[projections]
+files = [
+    "out/levels/pair_2e1d/state_000.hdf5",
+    "out/levels/pair_2e1d/state_001.hdf5",
+    "out/levels/pair_2e1d/state_002.hdf5",
+    "out/levels/pair_2e1d/state_003.hdf5",
+]
+labels = ["state 0", "state 1", "state 2", "state 3"]
+save_plot = true
+individual_plots = true
+
+["survival probability"]
+save_data = true
+save_plot = false
+
+[output]
+directory = "out/projections/pair_2e1d"
+save_final_hdf5 = true
+
+[[particles]]
+dim = 1
+charge = -1.0
+mass = 1.0
+
+[[particles]]
+dim = 1
+charge = -1.0
+mass = 1.0

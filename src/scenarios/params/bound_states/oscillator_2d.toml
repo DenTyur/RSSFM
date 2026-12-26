@@ -1,0 +1,17 @@
+[grid]
+x0 = [-7.0, -7.0]
+dx = [0.25, 0.25]
+n = [56, 56]
+
+["atomic potential"]
+expression = "0.5*(x0^2+x1^2)"
+
+[states]
+solver = "ssfm"
+count = 6
+residual_tol_ha = 1e-9
+max_iterations = 300
+
+
+[output]
+directory = "out/levels/oscillator_2d"

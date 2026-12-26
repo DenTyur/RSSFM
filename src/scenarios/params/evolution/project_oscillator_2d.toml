@@ -1,0 +1,51 @@
+# run2d. Сначала запустите run_bound_states с параметрами oscillator_2d.toml.
+solver = "ssfm"
+
+[grid]
+x0 = [-7.0, -7.0]
+dx = [0.25, 0.25]
+n = [56, 56]
+
+["initial state"]
+hdf5_file = "out/levels/oscillator_2d/state_000.hdf5"
+
+["atomic potential"]
+expression = "0.5*(x0^2+x1^2)"
+
+["external field"]
+pulse_shape = "UnipolarPulse"
+amplitude = 0.09
+omega = "PI/4.0"
+x_envelop = 30.0
+
+[time]
+t0 = 0.0
+dt = 0.0125
+n_steps = 2
+nt = 160
+
+[projections]
+files = [
+    "out/levels/oscillator_2d/state_000.hdf5",
+    "out/levels/oscillator_2d/state_001.hdf5",
+    "out/levels/oscillator_2d/state_002.hdf5",
+    "out/levels/oscillator_2d/state_003.hdf5",
+    "out/levels/oscillator_2d/state_004.hdf5",
+    "out/levels/oscillator_2d/state_005.hdf5",
+]
+labels = ["state 0", "state 1", "state 2", "state 3", "state 4", "state 5"]
+save_plot = true
+individual_plots = true
+
+["survival probability"]
+save_data = true
+save_plot = false
+
+[output]
+directory = "out/projections/oscillator_2d"
+save_final_hdf5 = true
+
+[[particles]]
+dim = 2
+charge = -1.0
+mass = 1.0
