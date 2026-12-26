@@ -45,7 +45,6 @@ where
     }
 }
 
-// Исправленная реализация типажа SSFM
 impl<'a, G, AP, AB> SSFM for SSFM1D<'a, G, AP, AB>
 where
     AP: Fn([F; 1]) -> F + Send + Sync,
