@@ -10,6 +10,7 @@ use std::{fs, io::Write, path::Path, time::Instant};
 
 #[path = "../analytic.rs"]
 mod analytic;
+mod cache;
 #[allow(dead_code)]
 #[path = "../config.rs"]
 mod config;
@@ -20,6 +21,7 @@ mod input;
 mod manifest;
 mod measurements;
 mod output;
+mod pair;
 use input::Input;
 use measurements::Measurements;
 
@@ -81,8 +83,13 @@ pub fn run(start: impl FnOnce(Job, Space, ArrayD<C>) -> Result<()>) -> Result<()
             }
             _ => unreachable!(),
         }
-        drop(job.potential(true)?);
-        drop(job.absorbing()?);
+        let plan = cache::Plan::select(&job)?;
+        let wave_bytes = job.space.n.iter().product::<usize>() * std::mem::size_of::<C>();
+        println!(
+            "phase_cache={} phase_table_bytes={} wave_bytes={wave_bytes}",
+            plan.name(),
+            plan.table_bytes(&job)
+        );
         Measurements::new(&job, None)?;
         println!(
             "run{D}d: {:?}, n={:?}, nt={}, dt={}, n_steps={}",
@@ -104,19 +111,59 @@ pub fn run(start: impl FnOnce(Job, Space, ArrayD<C>) -> Result<()>) -> Result<()
 }
 
 impl Job {
-    pub fn evolve<G>(&self, mut wave: Wave, gauge: G) -> Result<()>
+    pub fn evolve<G>(&self, wave: Wave, gauge: G) -> Result<()>
+    where
+        G: GaugedEvolutionSSFM<D, AtomicFn, AbsFn, WF = Wave>,
+    {
+        let plan = cache::Plan::select(self)?;
+        let mode = plan.name();
+        if matches!(plan, cache::Plan::Direct) {
+            return self.propagate(
+                wave,
+                gauge,
+                self.potential(false)?,
+                self.absorbing()?,
+                mode,
+                0,
+            );
+        }
+        let expected = plan.table_bytes(self);
+        let cached = cache::PhaseCache::new(self, &wave, plan)?;
+        let bytes = cached.bytes();
+        debug_assert_eq!(expected, bytes);
+        // The cached gauge already includes both potentials.
+        self.propagate(
+            wave,
+            cached,
+            Box::new(|_| 0.),
+            Box::new(|_| C::default()),
+            mode,
+            bytes,
+        )
+    }
+
+    fn propagate<G>(
+        &self,
+        mut wave: Wave,
+        gauge: G,
+        atomic: AtomicFn,
+        absorber: AbsFn,
+        mode: &str,
+        bytes: usize,
+    ) -> Result<()>
     where
         G: GaugedEvolutionSSFM<D, AtomicFn, AbsFn, WF = Wave>,
     {
         let mut obs = Measurements::new(self, Some(&wave))?;
-        let atomic = self.potential(false)?;
-        let absorber = self.absorbing()?;
         let mut solver = Solver::new(&self.particles, &gauge, &wave.x, atomic, absorber);
         let mut t = self.time.clone();
         let o = &self.input.output;
         let out = Path::new(&o.directory);
         fs::create_dir_all(out)?;
         let mut log = fs::File::create_new(out.join("output.log"))?;
+        let summary = format!("phase_cache={mode} phase_table_bytes={bytes}");
+        println!("{summary}");
+        writeln!(log, "{summary}")?;
         let started = Instant::now();
         let times: Vec<F> = (1..=t.nt).map(|k| t.t0 + k as F * t.t_step()).collect();
         if o.save_time_series_grid {

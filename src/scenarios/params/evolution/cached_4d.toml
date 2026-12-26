@@ -1,0 +1,45 @@
+# Тест run4d без входного HDF5. Гауссов пакет, не основное состояние.
+phase_cache = "cached"
+
+[grid]
+x0 = [-4.0, -4.0, -4.0, -4.0]
+dx = [0.5, 0.5, 0.5, 0.5]
+n = [16, 16, 16, 16]
+
+["atomic potential"]
+expression = "z/sqrt(x0^2+x1^2+a^2) + z/sqrt(x2^2+x3^2+a^2) + 1/sqrt((x2-x0)^2+(x3-x1)^2+b^2)"
+parameters = { z = -1.0, a = 1.0, b = 2.2 }
+
+["initial state"]
+gaussian_width = 1.0
+
+[time]
+t0 = 0.0
+dt = 0.025
+n_steps = 4
+nt = 10
+
+["external field"]
+pulse_shape = "UnipolarPulse"
+amplitude = 0.035
+omega = "PI"
+x_envelop = 30.0
+
+["absorbing potential"]
+model = "absorbing_potential_4d_asim"
+region = [[-3.0, 3.0], [-3.0, 3.0], [-3.0, 3.0], [-3.0, 3.0]]
+alpha = 0.4
+
+[output]
+directory = "out/evolution/cached_4d"
+save_final_hdf5 = true
+
+[[particles]]
+dim = 2
+mass = 1.0
+charge = -1.0
+
+[[particles]]
+dim = 2
+mass = 1.0
+charge = -1.0

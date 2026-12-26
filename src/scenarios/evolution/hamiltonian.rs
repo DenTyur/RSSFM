@@ -76,6 +76,27 @@ impl Job {
         if let (Some(expr), None) = (&a.expression, &a.model) {
             let space = &self.space;
             let (n, x0, dx) = (space.n, space.x0, space.dx);
+            // A full table would be another N^4 allocation. Preserve the sampler's
+            // f64 coordinates even when the RSSFM grid itself is f32.
+            if D == 4 && !check_only {
+                analytic::sample(expr, &params, &[1; D], &x0, &dx, |v| v as F)?;
+                let expression = expr.parse::<meval::Expr>()?;
+                return Ok(Box::new(move |x| {
+                    thread_local! {
+                        static BUILTINS: meval::Context<'static> = meval::Context::new();
+                    }
+                    let coords: [(&str, f64); 4] = std::array::from_fn(|i| {
+                        let name = ["x0", "x1", "x2", "x3"][i];
+                        let j = ((x[i] - x0[i]) / dx[i]).round();
+                        (name, x0[i] as f64 + j as f64 * dx[i] as f64)
+                    });
+                    BUILTINS.with(|ctx| {
+                        expression
+                            .eval_with_context((&coords, (&params, ctx)))
+                            .unwrap_or(f64::NAN) as F
+                    })
+                }));
+            }
             let shape = if check_only { [1; D] } else { n };
             let v = analytic::sample(expr, &params, &shape, &x0, &dx, |v| v as F)?.into_raw_vec();
             return Ok(Box::new(move |x| {

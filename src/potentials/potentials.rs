@@ -101,10 +101,12 @@ pub fn soft_coulomb_2e1d_interact(x: [F; 2], z: F, a: F, b: F) -> F {
         + 1.0 / ((x[1] - x[0]).powi(2) + b.powi(2)).sqrt()
 }
 
+/// Параметры сглаживания [электрон–остов, электрон–электрон] для br_2e1d.
+pub const BR_2E1D_SMOOTHING: [F; 2] = [1.66, 2.6];
+
 /// Отрицательный ион брома. Два одномерных электрона с взаимодействием
 pub fn br_2e1d(x: [F; 2]) -> F {
-    let a: F = 1.66;
-    let b: F = 2.6;
+    let [a, b] = BR_2E1D_SMOOTHING;
     -1.0 / (x[0].powi(2) + a.powi(2)).sqrt() - 1.0 / (x[1].powi(2) + a.powi(2)).sqrt()
         + 1.0 / ((x[1] - x[0]).powi(2) + b.powi(2)).sqrt()
 }
@@ -188,11 +190,13 @@ pub fn soft_coulomb_2e2d_interact(x: [F; 4], z: F, a: F, b: F) -> F {
         + 1.0 / (delta_rx * delta_rx + delta_ry * delta_ry + b * b).sqrt()
 }
 
+/// Параметры сглаживания [электрон–остов, электрон–электрон] для br_2e2d.
+pub const BR_2E2D_SMOOTHING: [F; 2] = [1.0, 2.2];
+
 /// ## 4D
 pub fn br_2e2d(x: [F; 4]) -> F {
     // параметры:
-    let a: F = 1.0;
-    let b: F = 2.2;
+    let [a, b] = BR_2E2D_SMOOTHING;
     // реализация:
     let r1_squared: F = x[0].powi(2) + x[1].powi(2);
     let r2_squared: F = x[2].powi(2) + x[3].powi(2);

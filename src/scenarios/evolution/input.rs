@@ -3,9 +3,20 @@ use config::{GridCfg, NumOrExpr as Num, ParticleCfg, TimeCfg};
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
 
+#[derive(Deserialize, Default, PartialEq, Clone, Copy, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum CacheMode {
+    #[default]
+    Direct,
+    Auto,
+    Cached,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Input {
+    #[serde(default)]
+    pub phase_cache: CacheMode,
     #[serde(default)]
     constants: HashMap<String, f64>,
     grid: GridCfg,
