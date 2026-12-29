@@ -307,6 +307,7 @@ name = "run4d"
 path = "src/scenarios/run4d.rs"
 
 [features]
+double-precision = []
 default = ["openblas-static"]
 openblas-static = ["ndarray-linalg/openblas-static"]
 openblas-system = ["ndarray-linalg/openblas-system"]

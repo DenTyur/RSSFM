@@ -7,7 +7,7 @@ pub struct Measurements {
     ion: Option<Ionization>,
     reference: Option<Vec<C>>,
     survival: Vec<F>,
-    norms: Vec<F>,
+    norms: Vec<f64>,
     spectrum: Option<Spectrum>,
 }
 
@@ -278,12 +278,19 @@ impl Measurements {
             .as_ref()
             .filter(|s| s.save_data || s.save_plot)
             .and_then(|_| wave.map(|w| w.psi.iter().copied().collect()));
+        let mut norms = Vec::new();
+        if job.input.norm_sq.is_some() || job.input.projections.is_some() || reference.is_some() {
+            if let Some(w) = wave {
+                let psi = w.psi.as_slice().ok_or("non-contiguous wave")?;
+                norms.push(populations::norm_sq(psi, volume(&w.x)));
+            }
+        }
         Ok(Self {
             projections: projections::Series::new(job, wave)?,
             ion: Ionization::new(job, wave.is_some())?,
             reference,
             survival: vec![],
-            norms: vec![],
+            norms,
             spectrum: Spectrum::new(job)?,
         })
     }
@@ -292,9 +299,12 @@ impl Measurements {
         use num_complex::Complex64;
         let psi = w.psi.as_slice().ok_or("non-contiguous wave")?;
         let dv = volume(&w.x);
-        let norm = dv * psi.iter().map(|z| z.norm_sqr() as f64).sum::<f64>();
+        let norm = populations::norm_sq(psi, dv);
+        if !self.norms.is_empty() {
+            self.norms.push(norm);
+        }
         if let Some(projections) = &mut self.projections {
-            projections.add(psi, norm);
+            projections.add(psi);
         }
         if let Some(p) = &self.reference {
             let overlap = p
@@ -307,7 +317,6 @@ impl Measurements {
                 .sum::<Complex64>()
                 * dv;
             self.survival.push(overlap.norm_sqr() as F);
-            self.norms.push(norm as F);
         }
         if let Some(ion) = &mut self.ion {
             ion.add(psi, dv)
@@ -320,8 +329,14 @@ impl Measurements {
 
     pub fn finish(self, job: &Job, t: &[F]) -> Result<()> {
         let out = Path::new(&job.input.output.directory);
-        if let Some(projections) = self.projections {
-            projections.save(job, t)?;
+        if job.input.norm_sq.is_some() || self.projections.is_some() {
+            let (time, fs) = populations::times(job.time.t0, t);
+            if let Some(cfg) = &job.input.norm_sq {
+                populations::save_norm(cfg, out, &time, &fs, &self.norms)?;
+            }
+            if let Some(projections) = self.projections {
+                projections.save(job, &time, &fs, &self.norms)?;
+            }
         }
         if let Some(s) = &job.input.survival {
             if s.save_data {
@@ -331,7 +346,7 @@ impl Measurements {
                     .with_data(&self.survival)
                     .create("probability")?;
                 f.new_dataset_builder()
-                    .with_data(&self.norms)
+                    .with_data(&self.norms[1..].iter().map(|&n| n as F).collect::<Vec<_>>())
                     .create("norm")?;
                 let amp = job
                     .input
@@ -372,7 +387,7 @@ mod tests {
         for n in [7, 8, 63, 64] {
             for k in [-2, 0, 1] {
                 let step = 0.25;
-                let energy = std::f32::consts::TAU * k as F / (step * n as F);
+                let energy = std::f64::consts::TAU as F * k as F / (step * n as F);
                 let samples: Vec<_> = (0..n)
                     .map(|j| C::from_polar(1., -energy * step * j as F))
                     .collect();

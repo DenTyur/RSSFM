@@ -50,6 +50,7 @@ pub struct Input {
     #[serde(rename = "survival probability")]
     pub survival: Option<config::SurvivalCfg>,
     pub projections: Option<projections::Settings>,
+    pub norm_sq: Option<populations::NormSettings>,
     #[serde(rename = "time fft")]
     pub fft: Option<config::TimeFftCfg>,
     pub output: Output,

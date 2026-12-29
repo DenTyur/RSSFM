@@ -23,6 +23,7 @@ mod manifest;
 mod measurements;
 mod output;
 mod pair;
+mod populations;
 mod projections;
 use input::Input;
 use measurements::Measurements;

@@ -1,7 +1,11 @@
 use crate::config::F;
 use colorous::{Gradient, TURBO};
 use ndarray::{prelude::*, stack, Zip};
-use plotters::{coord::types::RangedCoordf32, prelude::*};
+use plotters::prelude::*;
+#[cfg(not(feature = "double-precision"))]
+use plotters::coord::types::RangedCoordf32 as RangedF;
+#[cfg(feature = "double-precision")]
+use plotters::coord::types::RangedCoordf64 as RangedF;
 use std::error::Error; // Neg - оператор арифметического отрицания(минус)
 
 // ????????????????????????????????????????????????????????????????
@@ -105,7 +109,7 @@ fn heatmap<'a, 'b, 'c, DB: DrawingBackend>(
     colorbar: &Colorbar,
     text_color: RGBAColor,
     mut chart_builder: ChartBuilder<'b, 'c, DB>,
-) -> Result<ChartContext<'b, DB, Cartesian2d<RangedCoordf32, RangedCoordf32>>, Box<dyn Error>> {
+) -> Result<ChartContext<'b, DB, Cartesian2d<RangedF, RangedF>>, Box<dyn Error>> {
     let (x_grid, y_grid) = meshgrid(&x_arr, &y_arr);
 
     let mut chart_context = chart_builder
