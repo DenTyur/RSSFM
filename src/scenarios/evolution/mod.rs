@@ -11,6 +11,7 @@ use std::{fs, io::Write, path::Path, time::Instant};
 #[path = "../analytic.rs"]
 mod analytic;
 mod cache;
+mod channels;
 mod cn;
 #[allow(dead_code)]
 #[path = "../config.rs"]

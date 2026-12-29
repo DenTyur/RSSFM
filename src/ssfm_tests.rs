@@ -34,7 +34,7 @@ macro_rules! check {
                 charge: -1.,
                 mass: 1.,
             }; $d / $each];
-            let k = std::f32::consts::PI / 4.;
+            let k = crate::config::PI / 4.;
             let mut plane = Array::from_elem(grid.n, C::from(1.));
             for (i, mut slab) in plane.axis_iter_mut(ndarray::Axis(0)).enumerate() {
                 slab.fill(C::from_polar(1., k * i as F));
@@ -76,7 +76,7 @@ macro_rules! check {
                 for (u, y) in first.iter().zip(&w.psi) {
                     assert!((*u - *y).norm() < 2e-5);
                 }
-                let phase = 0.25 * k * k + scale * (0.75f32.powi(3) - 0.25f32.powi(3)) / 3.;
+                let phase = 0.25 * k * k + scale * ((0.75 as F).powi(3) - (0.25 as F).powi(3)) / 3.;
                 let exact = C::from_polar(1., -phase);
                 let error = |y: &ndarray::Array<C, _>| {
                     (y.iter()

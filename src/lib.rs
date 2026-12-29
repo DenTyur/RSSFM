@@ -27,3 +27,4 @@ pub mod traits;
 mod ssfm_tests;
 
 pub mod bound_states;
+pub mod ionization_channels;

@@ -3,6 +3,7 @@ use ndarray::Array1;
 use rssfm::{common::units::AU_TO_EV, dim1::fft_maker::FftMaker1D, traits::fft_maker::FftMaker};
 
 pub struct Measurements {
+    channels: Option<channels::Series>,
     projections: Option<projections::Series>,
     ion: Option<Ionization>,
     reference: Option<Vec<C>>,
@@ -286,6 +287,7 @@ impl Measurements {
             }
         }
         Ok(Self {
+            channels: channels::Series::new(job, wave)?,
             projections: projections::Series::new(job, wave)?,
             ion: Ionization::new(job, wave.is_some())?,
             reference,
@@ -300,6 +302,9 @@ impl Measurements {
         let psi = w.psi.as_slice().ok_or("non-contiguous wave")?;
         let dv = volume(&w.x);
         let norm = populations::norm_sq(psi, dv);
+        if let Some(series) = &mut self.channels {
+            series.data.add(psi, norm)?;
+        }
         if !self.norms.is_empty() {
             self.norms.push(norm);
         }
@@ -329,6 +334,9 @@ impl Measurements {
 
     pub fn finish(self, job: &Job, t: &[F]) -> Result<()> {
         let out = Path::new(&job.input.output.directory);
+        if let Some(series) = self.channels {
+            series.save(job, t, out)?;
+        }
         if job.input.norm_sq.is_some() || self.projections.is_some() {
             let (time, fs) = populations::times(job.time.t0, t);
             if let Some(cfg) = &job.input.norm_sq {

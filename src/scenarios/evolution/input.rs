@@ -39,6 +39,10 @@ pub struct Input {
     initial: Initial,
     #[serde(rename = "atomic potential")]
     pub atomic: Atomic,
+    #[serde(rename = "ionization channels")]
+    pub channels: Option<channels::Settings>,
+    #[serde(rename = "residual ion")]
+    pub residual: Option<Atomic>,
     #[serde(rename = "absorbing potential")]
     pub absorber: Option<Absorber>,
     #[serde(rename = "external field")]
@@ -157,7 +161,10 @@ impl Input {
         x.iter().map(|x| self.val(x)).collect()
     }
     pub fn parameters(&self) -> Result<BTreeMap<String, f64>> {
-        self.atomic
+        self.parameters_for(&self.atomic)
+    }
+    pub fn parameters_for(&self, atomic: &Atomic) -> Result<BTreeMap<String, f64>> {
+        atomic
             .parameters
             .iter()
             .map(|(k, v)| Ok((k.clone(), v.try_eval(&self.constants)?)))
